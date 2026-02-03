@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react'
-import { Code, Lightbulb, Sparkles, X, Play, Loader2, Smile, Frown, List, MessageSquare, Settings } from 'lucide-react'
+import { Code, Lightbulb, Sparkles, X, Play, Loader2, Smile, Frown, List, MessageSquare, Settings, CloudUpload } from 'lucide-react'
 import { Dock, DockIcon } from '@/components/ui/dock'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { AnimatePresence } from "motion/react"
@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils" // Import cn utility
 import QuestionModal from "./dock-items/Question-Modal"
 import TopicModal from "./dock-items/Topic-Modal"
 import SettingsModal from "./dock-items/Settings-Modal"
+import CloudSolutionModal from "./dock-items/CloudSolutionModal"
 import useStore from '../store/useStore'
 import useChatStore from '../store/chatStore'
 
@@ -17,11 +18,13 @@ import IconOverlay from './IconOverlay'
 export default function FloatingButton() {
   const { 
     question,
-    ui: { showHint, showQuestionModal, showTopicModal, showSettingsModal, currentHintIndex, dockPosition },
+    cloudSolutions,
+    ui: { showHint, showQuestionModal, showTopicModal, showSettingsModal, showCloudSolutionModal, currentHintIndex, dockPosition },
     toggleHint,
     toggleQuestionModal,
     toggleTopicModal,
     toggleSettingsModal,
+    toggleCloudSolutionModal,
     setHintIndex,
     runStatus,
     runResult,
@@ -35,6 +38,7 @@ export default function FloatingButton() {
   const [showIconOverlay, setShowIconOverlay] = React.useState(false);
   const [currentIcon, setCurrentIcon] = React.useState(null);
   const [currentIconColor, setCurrentIconColor] = React.useState(null);
+  const [showNotSavedNotice, setShowNotSavedNotice] = React.useState(false);
 
 
   useEffect(() => {
@@ -63,6 +67,7 @@ export default function FloatingButton() {
        }
     }
   }, [submissionStatus, submissionResult]);
+
 
   // Sync Question Context to Chat Store
   useEffect(() => {
@@ -170,6 +175,41 @@ export default function FloatingButton() {
     }
   }
 
+  const getSyncIndicator = () => {
+    const currentCloudSolutions = question?.questionId ? cloudSolutions?.[question.questionId] : null;
+    const hasCloudSolution = currentCloudSolutions && Object.keys(currentCloudSolutions).length > 0;
+
+    if (hasCloudSolution) {
+      return {
+        icon: <CloudUpload className="w-5 h-5 text-emerald-400" />,
+        label: 'Saved to Cloud',
+        hasCloudSolution: true
+      };
+    }
+
+    return {
+      icon: <X className="w-5 h-5 text-red-400" />,
+      label: 'Not Saved',
+      hasCloudSolution: false
+    };
+  };
+
+  const handleCloudIndicatorClick = () => {
+    if (syncIndicator.hasCloudSolution) {
+      toggleCloudSolutionModal(true);
+      return;
+    }
+
+    setShowNotSavedNotice(true);
+    setTimeout(() => setShowNotSavedNotice(false), 2400);
+  };
+
+  const getNoticePositionClass = () => {
+    if (dockPosition === 'bottom-left') return 'left-4';
+    if (dockPosition === 'bottom-right') return 'right-4';
+    return 'left-1/2 -translate-x-1/2';
+  };
+
   // Helper to safely parse stats
   const getStats = () => {
     if (!question?.stats) return null;
@@ -213,6 +253,8 @@ export default function FloatingButton() {
     
     return [];
   }
+
+  const syncIndicator = getSyncIndicator();
 
   return (
     <>
@@ -297,6 +339,19 @@ export default function FloatingButton() {
               </Tooltip>
             </DockIcon>
 
+            <DockIcon onClick={handleCloudIndicatorClick}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <div className="p-3.5 rounded-xl hover:bg-white/10 transition-colors cursor-pointer">
+                      {syncIndicator.icon}
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>{syncIndicator.label}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </DockIcon>
+
             <DockIcon onClick={() => toggleSettingsModal(true)}>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -312,6 +367,17 @@ export default function FloatingButton() {
           </Dock>
         </TooltipProvider>
       </div>
+
+      {showNotSavedNotice && (
+        <div
+          className={cn(
+            "fixed bottom-20 z-[10000] px-4 py-2 rounded-xl border border-white/10 bg-black/70 text-xs text-white/70 backdrop-blur",
+            getNoticePositionClass()
+          )}
+        >
+          Kindly submit the code. If it&#39;s correct, it will be saved to the cloud.
+        </div>
+      )}
 
       {/* Hint Modal */}
       {showHint && question && (
@@ -367,6 +433,16 @@ export default function FloatingButton() {
         </div>
       )}
 
+      {/* Cloud Solution Modal */}
+      <AnimatePresence>
+      {showCloudSolutionModal && question && (
+        <CloudSolutionModal
+          setShowCloudSolution={toggleCloudSolutionModal}
+          questionData={question}
+          solutions={cloudSolutions?.[question.questionId]}
+        />
+      )}
+      </AnimatePresence>
 
       
       {/* Question Details Modal */}

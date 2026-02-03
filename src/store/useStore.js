@@ -2,45 +2,9 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { initialQuestionLists } from './initialData'
-
-// Custom storage adapter for chrome.storage.local
-const chromeStorage = {
-  getItem: async (name) => {
-    return new Promise((resolve) => {
-      if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.get([name], (result) => {
-          resolve(result[name] || null);
-        });
-      } else {
-        resolve(localStorage.getItem(name));
-      }
-    });
-  },
-  setItem: async (name, value) => {
-    return new Promise((resolve) => {
-      if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.set({ [name]: value }, () => {
-          resolve();
-        });
-      } else {
-        localStorage.setItem(name, value);
-        resolve();
-      }
-    });
-  },
-  removeItem: async (name) => {
-    return new Promise((resolve) => {
-      if (typeof chrome !== 'undefined' && chrome.storage) {
-        chrome.storage.local.remove([name], () => {
-          resolve();
-        });
-      } else {
-        localStorage.removeItem(name);
-        resolve();
-      }
-    });
-  },
-}
+import { fetchCloudSolutionsFromSupabase } from '../services/supabase'
+import { createHybridStorage } from '../lib/persistStorage'
+import useKeysStore from './keysStore'
 
 const useStore = create(
   persist(
@@ -55,6 +19,18 @@ const useStore = create(
       userSolutions: {},
       // problemSolutions: keys are questionId, values are external API solutions
       problemSolutions: {},
+
+      // Supabase Sync Slice
+      supabase: {
+        url: '',
+        table: 'leetcode_solutions',
+        enabled: false,
+        deviceId: null,
+        lastSyncAt: null,
+        lastSyncError: null,
+        syncStatus: 'idle' // 'idle' | 'saving' | 'success' | 'error'
+      },
+      cloudSolutions: {},
       
       // Complexity Cache Slice
       // Cache Key: `${questionId}-${lang}-${hash(code)}` -> { time, space }
@@ -72,6 +48,91 @@ const useStore = create(
       })),
 
       setLoadingSolutions: (loading) => set({ loadingSolutions: loading }),
+
+      setSupabaseConfig: (config) => set(state => {
+        const { anonKey, ...rest } = config || {};
+        return { supabase: { ...state.supabase, ...rest } };
+      }),
+
+      setSyncStatus: (status) => set(state => ({
+        supabase: { ...state.supabase, syncStatus: status }
+      })),
+
+      initDeviceId: () => {
+        const { supabase } = get();
+        if (supabase.deviceId) return supabase.deviceId;
+
+        let id = '';
+        if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+          id = crypto.randomUUID();
+        } else {
+          id = `device_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+        }
+
+        set({ supabase: { ...supabase, deviceId: id } });
+        return id;
+      },
+
+      setLastSync: ({ at, error }) => set(state => ({
+        supabase: {
+          ...state.supabase,
+          lastSyncAt: at || new Date().toISOString(),
+          lastSyncError: error || null,
+          syncStatus: error ? 'error' : 'success'
+        }
+      })),
+
+      setCloudSolutions: (questionId, solutions) => set(state => ({
+        cloudSolutions: {
+          ...state.cloudSolutions,
+          [questionId]: solutions
+        }
+      })),
+
+      fetchCloudSolutions: async (questionId) => {
+        const { supabase } = get();
+        const { supabaseAnonKey } = useKeysStore.getState();
+        const anonKey = supabaseAnonKey || supabase?.anonKey;
+        if (!supabase?.enabled || !supabase?.url || !anonKey) return;
+
+        const deviceId = supabase.deviceId || get().initDeviceId();
+        if (!deviceId) return;
+
+        try {
+          const rows = await fetchCloudSolutionsFromSupabase({
+            questionId,
+            deviceId,
+            config: { ...supabase, anonKey }
+          });
+
+          const normalized = rows.reduce((acc, row) => {
+            const lang = row.language || 'unknown';
+            if (!acc[lang]) acc[lang] = [];
+            acc[lang].push({
+              version: String(row.version),
+              code: row.code,
+              submitted_at: row.submitted_at,
+              status: row.status
+            });
+            return acc;
+          }, {});
+
+          set(state => ({
+            cloudSolutions: {
+              ...state.cloudSolutions,
+              [questionId]: normalized
+            },
+            supabase: { ...state.supabase, lastSyncError: null }
+          }));
+        } catch (error) {
+          set(state => ({
+            supabase: {
+              ...state.supabase,
+              lastSyncError: error?.message || 'Failed to fetch cloud solutions'
+            }
+          }));
+        }
+      },
       
       // Action: Analyze Complexity
       fetchComplexity: async (questionId, code, language) => {
@@ -322,12 +383,17 @@ const useStore = create(
         showQuestionModal: false,
         showTopicModal: false,
         showSettingsModal: false,
+        showCloudSolutionModal: false,
         currentHintIndex: 0,
-        dockPosition: 'bottom-center', // 'bottom-left', 'bottom-center', 'bottom-right'
+        dockPosition: 'bottom-center' // 'bottom-left', 'bottom-center', 'bottom-right'
       },
       
       toggleSettingsModal: (show) => set((state) => ({ 
         ui: { ...state.ui, showSettingsModal: show !== undefined ? show : !state.ui.showSettingsModal } 
+      })),
+
+      toggleCloudSolutionModal: (show) => set((state) => ({
+        ui: { ...state.ui, showCloudSolutionModal: show !== undefined ? show : !state.ui.showCloudSolutionModal }
       })),
 
       setDockPosition: (position) => set((state) => ({
@@ -365,19 +431,29 @@ const useStore = create(
       })),
       
       resetUI: () => set((state) => ({
-        ui: { ...state.ui, showHint: false, showQuestionModal: false, showTopicModal: false }
+        ui: { 
+          ...state.ui, 
+          showHint: false, 
+          showQuestionModal: false, 
+          showTopicModal: false,
+          showCloudSolutionModal: false
+        }
       })),
     }),
     {
       name: 'leetcode-ai-storage', // name of the item in storage
-      storage: createJSONStorage(() => chromeStorage),
+      storage: createJSONStorage(() => createHybridStorage()),
       partialize: (state) => ({ 
         question: state.question,
         lastUpdated: state.lastUpdated,
         userSolutions: state.userSolutions,
         problemSolutions: state.problemSolutions,
         complexityCache: state.complexityCache,
-        questionLists: state.questionLists
+        questionLists: state.questionLists,
+        supabase: (() => {
+          const { anonKey, ...rest } = state.supabase || {};
+          return rest;
+        })()
       }),
     }
   )

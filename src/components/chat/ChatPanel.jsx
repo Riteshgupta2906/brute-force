@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import useChatStore from '../../store/chatStore';
+import useKeysStore from '../../store/keysStore';
 import { streamChatResponse } from '../../services/ai-chat';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button'; 
@@ -79,8 +80,6 @@ export default function ChatPanel() {
     const { 
         isOpen, 
         toggleChat, 
-        apiKey, 
-        setApiKey, 
         chatHistory, 
         currentQuestionId, 
         addMessage, 
@@ -93,6 +92,7 @@ export default function ChatPanel() {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
     const [showKeyInput, setShowKeyInput] = useState(false);
+    const { geminiApiKey, setGeminiApiKey } = useKeysStore();
     
     // Auto-scroll logic
     const scrollRef = useRef(null);
@@ -108,7 +108,7 @@ export default function ChatPanel() {
 
     const handleSend = async () => {
         if (!input.trim() || isLoading) return;
-        if (!process.env.VITE_GEMINI_API_KEY && !apiKey) {
+        if (!process.env.VITE_GEMINI_API_KEY && !geminiApiKey) {
             setShowKeyInput(true);
             return;
         }
@@ -134,7 +134,7 @@ export default function ChatPanel() {
             
             // Note: `streamText` from 'ai' returns { textStream }
             const { textStream } = await streamChatResponse(
-                apiKey || import.meta.env.VITE_GEMINI_API_KEY, 
+                geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY, 
                 historyForApi, 
                 context,
                 model
@@ -179,9 +179,13 @@ export default function ChatPanel() {
     };
     
     // Key Handling
-    const [tempKey, setTempKey] = useState(apiKey || '');
+    const [tempKey, setTempKey] = useState(geminiApiKey || '');
+
+    useEffect(() => {
+        setTempKey(geminiApiKey || '');
+    }, [geminiApiKey]);
     const saveKey = () => {
-        setApiKey(tempKey);
+        setGeminiApiKey(tempKey);
         setShowKeyInput(false);
     };
 
@@ -233,7 +237,7 @@ export default function ChatPanel() {
              </div>
              
              {/* API Key Wall */}
-             {(showKeyInput || (!apiKey && !process.env.VITE_GEMINI_API_KEY)) ? (
+             {(showKeyInput || (!geminiApiKey && !process.env.VITE_GEMINI_API_KEY)) ? (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-6">
                     <div className="p-4 bg-violet-500/10 rounded-full border border-violet-500/20 shadow-[0_0_20px_rgba(139,92,246,0.2)]">
                         <Key className="w-8 h-8 text-violet-400" />

@@ -1,4 +1,4 @@
-import { X, Clock, Database, CheckCircle2, Lock, Code2, Globe, ChevronRight, Minimize2, Maximize2, Loader2, ArrowRight, Sparkles, Zap, BrainCircuit, BookOpen } from 'lucide-react'
+import { X, Clock, Database, CheckCircle2, Lock, Code2, Globe, ChevronRight, Minimize2, Maximize2, Loader2, ArrowRight, Sparkles, Zap, BrainCircuit, BookOpen, Cloud } from 'lucide-react'
 import { motion, AnimatePresence } from "motion/react"
 import { cn } from '@/lib/utils'
 import { useState, useEffect } from 'react'
@@ -7,12 +7,13 @@ import { requestSolutions } from '../../content/messageListener'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export default function QuestionModal({setShowQuestion, questionData}) {
-    const { userSolutions, problemSolutions, fetchProblemSolutions } = useStore();
+    const { userSolutions, problemSolutions, fetchProblemSolutions, cloudSolutions, fetchCloudSolutions } = useStore();
     const [isExpanded, setIsExpanded] = useState(false);
     
     // Solutions logic (only active when expanded or pre-fetching)
-    const [selectedSource, setSelectedSource] = useState('user'); // 'user' or 'problem'
+    const [selectedSource, setSelectedSource] = useState('user'); // 'user' | 'problem' | 'cloud'
     const [selectedLang, setSelectedLang] = useState(null);
+    const [selectedVersion, setSelectedVersion] = useState(null);
 
     // Complexity logic
     const { fetchComplexity, complexityCache, analyzingComplexity } = useStore();
@@ -20,12 +21,30 @@ export default function QuestionModal({setShowQuestion, questionData}) {
     // Data handling
     const currentUserSolutions = questionData?.questionId ? userSolutions[questionData.questionId] : null;
     const currentProblemSolutions = questionData?.questionId ? problemSolutions[questionData.questionId] : null;
+    const currentCloudSolutions = questionData?.questionId ? cloudSolutions[questionData.questionId] : null;
     
     // Active solutions derived state
-    const activeSolutions = selectedSource === 'user' ? currentUserSolutions : currentProblemSolutions;
+    const activeSolutions = selectedSource === 'user'
+      ? currentUserSolutions
+      : selectedSource === 'problem'
+        ? currentProblemSolutions
+        : currentCloudSolutions;
+
+    const activeCloudVersions = selectedLang && currentCloudSolutions?.[selectedLang]
+      ? currentCloudSolutions[selectedLang]
+      : [];
+
+    const getSelectedCloudCode = () => {
+        if (selectedSource !== 'cloud' || !selectedLang) return null;
+        const versions = currentCloudSolutions?.[selectedLang] || [];
+        const match = versions.find(item => item.version === selectedVersion) || versions[0];
+        return match?.code || null;
+    };
 
     // Determine active code to analyze
-    const activeCode = selectedLang && activeSolutions ? (activeSolutions[selectedLang]?.code || activeSolutions[selectedLang]) : null;
+    const activeCode = selectedSource === 'cloud'
+        ? getSelectedCloudCode()
+        : selectedLang && activeSolutions ? (activeSolutions[selectedLang]?.code || activeSolutions[selectedLang]) : null;
     
     // Hash helper
     const getCodeHash = (str) => str ? str.split('').reduce((a,b)=>{a=((a<<5)-a)+b.charCodeAt(0);return a&a},0) : 0;
@@ -64,22 +83,54 @@ export default function QuestionModal({setShowQuestion, questionData}) {
         if (questionData?.questionId && isExpanded) {
             requestSolutions(questionData.questionId);
             fetchProblemSolutions(questionData.questionId);
+            fetchCloudSolutions(questionData.questionId);
         }
-    }, [questionData, fetchProblemSolutions, isExpanded]);
+    }, [questionData, fetchProblemSolutions, fetchCloudSolutions, isExpanded]);
 
     // Auto-select logic for solutions
     useEffect(() => {
-        if (currentUserSolutions && Object.keys(currentUserSolutions).length > 0) {
-             if (!selectedLang || !currentUserSolutions[selectedLang]) {
-                 setSelectedLang(Object.keys(currentUserSolutions)[0]);
-             }
-        } else if (currentProblemSolutions && Object.keys(currentProblemSolutions).length > 0) {
-             if (selectedSource === 'user') setSelectedSource('problem');
-             if (!selectedLang || !currentProblemSolutions[selectedLang]) {
-                 setSelectedLang(Object.keys(currentProblemSolutions)[0]);
-             }
+        if (selectedSource === 'user' && (!currentUserSolutions || Object.keys(currentUserSolutions).length === 0)) {
+            if (currentCloudSolutions && Object.keys(currentCloudSolutions).length > 0) {
+                setSelectedSource('cloud');
+            } else if (currentProblemSolutions && Object.keys(currentProblemSolutions).length > 0) {
+                setSelectedSource('problem');
+            }
         }
-    }, [currentUserSolutions, currentProblemSolutions, selectedSource, selectedLang]);
+    }, [selectedSource, currentUserSolutions, currentCloudSolutions, currentProblemSolutions]);
+
+    useEffect(() => {
+        if (!activeSolutions || Object.keys(activeSolutions).length === 0) {
+            setSelectedLang(null);
+            return;
+        }
+
+        if (!selectedLang || !activeSolutions[selectedLang]) {
+            setSelectedLang(Object.keys(activeSolutions)[0]);
+        }
+    }, [activeSolutions, selectedLang]);
+
+    useEffect(() => {
+        if (selectedSource !== 'cloud') {
+            setSelectedVersion(null);
+            return;
+        }
+
+        if (activeCloudVersions.length === 0) {
+            setSelectedVersion(null);
+            return;
+        }
+
+        if (!selectedVersion || !activeCloudVersions.find(item => item.version === selectedVersion)) {
+            setSelectedVersion(activeCloudVersions[0].version);
+        }
+    }, [selectedSource, activeCloudVersions, selectedVersion]);
+
+    const formatSubmittedAt = (value) => {
+        if (!value) return '';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString();
+    };
 
     return (
         <AnimatePresence mode="popLayout">
@@ -305,6 +356,18 @@ export default function QuestionModal({setShowQuestion, questionData}) {
                                          <Globe className="w-3.5 h-3.5" />
                                          External
                                      </button>
+                                     <button
+                                         onClick={() => setSelectedSource('cloud')}
+                                         className={cn(
+                                             "px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-2",
+                                             selectedSource === 'cloud'
+                                                 ? "bg-white/10 text-white shadow-sm"
+                                                 : "text-white/50 hover:text-white/70"
+                                         )}
+                                     >
+                                         <Cloud className="w-3.5 h-3.5" />
+                                         Cloud
+                                     </button>
                                  </div>
      
                                  {/* Language Selector */}
@@ -324,11 +387,39 @@ export default function QuestionModal({setShowQuestion, questionData}) {
                                          </button>
                                      ))}
                                  </div>
+
+                                 {selectedSource === 'cloud' && activeCloudVersions.length > 0 && (
+                                     <div className="flex items-center gap-2 ml-3">
+                                         <span className="text-[10px] text-white/40 uppercase tracking-wide">Version</span>
+                                         <select
+                                             value={selectedVersion || ''}
+                                             onChange={(e) => setSelectedVersion(e.target.value)}
+                                             className="bg-black/40 border border-white/10 text-white text-xs rounded-md px-2 py-1 focus:outline-none"
+                                         >
+                                             {activeCloudVersions.map((item) => (
+                                                 <option key={item.version} value={item.version}>
+                                                     {item.version}{item.submitted_at ? ` - ${formatSubmittedAt(item.submitted_at)}` : ''}
+                                                 </option>
+                                             ))}
+                                         </select>
+                                     </div>
+                                 )}
                             </div>
      
                             {/* Code Editor Area */}
                             <div className="flex-1 overflow-hidden relative group">
-                                 {selectedLang && activeSolutions && activeSolutions[selectedLang] ? (
+                                 {selectedSource === 'cloud' ? (
+                                     getSelectedCloudCode() ? (
+                                         <pre className="w-full h-full p-6 text-sm font-mono overflow-auto text-gray-300 leading-relaxed scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+                                             {getSelectedCloudCode()}
+                                         </pre>
+                                     ) : (
+                                         <div className="absolute inset-0 flex flex-col items-center justify-center text-white/30">
+                                             <BrainCircuit className="w-12 h-12 opacity-20 mb-4" />
+                                             <p className="text-sm">No cloud solution found</p>
+                                         </div>
+                                     )
+                                 ) : selectedLang && activeSolutions && activeSolutions[selectedLang] ? (
                                      <pre className="w-full h-full p-6 text-sm font-mono overflow-auto text-gray-300 leading-relaxed scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
                                          {activeSolutions[selectedLang].code || activeSolutions[selectedLang]}
                                      </pre>
