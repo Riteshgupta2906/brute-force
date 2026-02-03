@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from "motion/react";
-import { X, Settings, Key, Monitor, CheckCircle2, Database } from 'lucide-react';
+import { X, Settings, Key, Monitor, CheckCircle2, Database, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import useStore from '../../store/useStore';
 import useChatStore from '../../store/chatStore';
@@ -16,7 +16,9 @@ export default function SettingsModal({ setShowSettings }) {
         setDockPosition,
         supabase,
         setSupabaseConfig,
-        initDeviceId
+        initDeviceId,
+        reviewIntervalDays,
+        setReviewIntervalDays
     } = useStore();
 
     const { 
@@ -42,6 +44,7 @@ export default function SettingsModal({ setShowSettings }) {
     const [testMessage, setTestMessage] = useState('');
     const [showSql, setShowSql] = useState(false);
     const [sqlCopied, setSqlCopied] = useState(false);
+    const [reviewDaysInput, setReviewDaysInput] = useState(String(reviewIntervalDays ?? 7));
 
     React.useEffect(() => {
         setTempKey(geminiApiKey || '');
@@ -50,6 +53,10 @@ export default function SettingsModal({ setShowSettings }) {
     React.useEffect(() => {
         setSupabaseAnonKeyInput(supabaseAnonKey || '');
     }, [supabaseAnonKey]);
+
+    React.useEffect(() => {
+        setReviewDaysInput(String(reviewIntervalDays ?? 7));
+    }, [reviewIntervalDays]);
 
     const handleSaveSupabase = () => {
         const deviceId = supabase?.deviceId || initDeviceId?.();
@@ -154,6 +161,17 @@ alter table ${tableName} disable row level security;
         setGeminiApiKey(tempKey);
     };
 
+    const reviewDaysParsed = Number(reviewDaysInput);
+    const reviewDaysValid = Number.isFinite(reviewDaysParsed) && reviewDaysParsed >= 1;
+
+    const commitReviewDays = () => {
+        if (!reviewDaysValid) {
+            setReviewDaysInput(String(reviewIntervalDays ?? 7));
+            return;
+        }
+        setReviewIntervalDays(reviewDaysParsed);
+    };
+
     const models = [
         { id: 'gemini-3-flash-preview', name: 'Gemini 3.0 Flash Preview' },
         { id: 'gemini-3-pro-preview', name: 'Gemini 3.0 Pro Preview' },
@@ -228,6 +246,13 @@ alter table ${tableName} disable row level security;
                             >
                                 <Monitor className="w-4 h-4" />
                                 Appearance
+                            </TabsTrigger>
+                            <TabsTrigger 
+                                value="review" 
+                                className="justify-start px-4 py-3 rounded-xl data-[state=active]:bg-white/10 data-[state=active]:text-white text-white/50 hover:text-white hover:bg-white/5 transition-all font-medium gap-3 border-0"
+                            >
+                                <Clock className="w-4 h-4" />
+                                Review
                             </TabsTrigger>
                         </TabsList>
                     </div>
@@ -450,6 +475,7 @@ alter table ${tableName} disable row level security;
                                         </div>
                                     </div>
                                 </div>
+
                             </div>
                         </TabsContent>
 
@@ -493,6 +519,58 @@ alter table ${tableName} disable row level security;
                                             </div>
                                         </button>
                                     ))}
+                                </div>
+                             </div>
+                        </TabsContent>
+
+                        <TabsContent value="review" className="mt-0 space-y-8 outline-none animate-in fade-in slide-in-from-right-4 duration-300">
+                             <div className="space-y-6 max-w-2xl">
+                                <div>
+                                    <h3 className="text-lg font-semibold text-white mb-1">Review Settings</h3>
+                                    <p className="text-sm text-white/50">Tune your spaced repetition timing.</p>
+                                </div>
+
+                                <div className="bg-white/5 border border-white/10 rounded-2xl p-6 space-y-4">
+                                    <div className="flex items-center gap-4 mb-2">
+                                        <div className="p-3 bg-amber-500/20 rounded-xl border border-amber-500/20">
+                                            <Clock className="w-6 h-6 text-amber-300" />
+                                        </div>
+                                        <div>
+                                            <h4 className="text-base font-medium text-white">Study Review</h4>
+                                            <p className="text-xs text-white/40">Control when completed questions appear for revision.</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-3 pt-2">
+                                        <label className="text-xs text-white/50 uppercase tracking-wider block">Review After (Days)</label>
+                                        <div className="flex gap-2 items-center">
+                                            <Input 
+                                                value={reviewDaysInput}
+                                                onChange={(e) => {
+                                                    const next = e.target.value;
+                                                    if (next === '' || /^[0-9]+$/.test(next)) setReviewDaysInput(next);
+                                                }}
+                                                onBlur={commitReviewDays}
+                                                onKeyDown={(e) => e.key === 'Enter' && commitReviewDays()}
+                                                type="number"
+                                                min={1}
+                                                max={365}
+                                                inputMode="numeric"
+                                                placeholder="7"
+                                                className="bg-black/40 border-white/10 text-white placeholder:text-white/20 h-11 rounded-xl w-32"
+                                            />
+                                            <Button
+                                                onClick={commitReviewDays}
+                                                disabled={!reviewDaysValid}
+                                                className="bg-amber-600 hover:bg-amber-500 text-white font-medium h-11 px-5 rounded-xl shadow-lg shadow-amber-600/20 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                                            >
+                                                Save
+                                            </Button>
+                                        </div>
+                                        <p className="text-[10px] text-white/30">
+                                            Questions completed more than this many days ago will appear in the Topic review tab.
+                                        </p>
+                                    </div>
                                 </div>
                              </div>
                         </TabsContent>

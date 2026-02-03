@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useMemo } from 'react'
 import { Code, Lightbulb, Sparkles, X, Play, Loader2, Smile, Frown, List, MessageSquare, Settings, CloudUpload } from 'lucide-react'
 import { Dock, DockIcon } from '@/components/ui/dock'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -10,6 +10,8 @@ import SettingsModal from "./dock-items/Settings-Modal"
 import CloudSolutionModal from "./dock-items/CloudSolutionModal"
 import useStore from '../store/useStore'
 import useChatStore from '../store/chatStore'
+import useKeysStore from '../store/keysStore'
+import { requestSolutions } from '../content/messageListener'
 
 
 import FireworksOverlay from './FireworksOverlay'
@@ -19,6 +21,8 @@ export default function FloatingButton() {
   const { 
     question,
     cloudSolutions,
+    userSolutions,
+    supabase,
     ui: { showHint, showQuestionModal, showTopicModal, showSettingsModal, showCloudSolutionModal, currentHintIndex, dockPosition },
     toggleHint,
     toggleQuestionModal,
@@ -26,6 +30,7 @@ export default function FloatingButton() {
     toggleSettingsModal,
     toggleCloudSolutionModal,
     setHintIndex,
+    fetchCloudSolutions,
     runStatus,
     runResult,
     submissionStatus,
@@ -33,12 +38,15 @@ export default function FloatingButton() {
   } = useStore()
 
   const { toggleChat, setCurrentQuestion } = useChatStore()
+  const { supabaseAnonKey } = useKeysStore()
 
   const [showFireworks, setShowFireworks] = React.useState(false);
   const [showIconOverlay, setShowIconOverlay] = React.useState(false);
   const [currentIcon, setCurrentIcon] = React.useState(null);
   const [currentIconColor, setCurrentIconColor] = React.useState(null);
   const [showNotSavedNotice, setShowNotSavedNotice] = React.useState(false);
+  const [cloudFetchStatus, setCloudFetchStatus] = React.useState('idle');
+  const cloudFetchInFlightRef = React.useRef(false);
 
 
   useEffect(() => {
@@ -93,6 +101,53 @@ export default function FloatingButton() {
     window.postMessage({ type: 'LEETCODE_AI_REQUEST_QUESTION_DATA' }, '*');
     // Storage load is handled by persist middleware automatically
   }, []);
+
+  useEffect(() => {
+    if (question?.questionId) {
+      requestSolutions(question.questionId);
+    }
+  }, [question?.questionId]);
+
+  useEffect(() => {
+    if (!question?.questionId) return;
+    if (!supabase?.enabled) return;
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      requestSolutions(question.questionId);
+    }, 4000);
+
+    return () => window.clearInterval(interval);
+  }, [question?.questionId, supabase?.enabled]);
+
+  const refreshCloudSolutions = React.useCallback(async (questionId) => {
+    if (!questionId || typeof fetchCloudSolutions !== 'function') return null;
+    if (!supabase?.enabled) return null;
+    if (cloudFetchInFlightRef.current) return null;
+
+    cloudFetchInFlightRef.current = true;
+    setCloudFetchStatus('loading');
+    try {
+      await fetchCloudSolutions(questionId);
+    } finally {
+      cloudFetchInFlightRef.current = false;
+      setCloudFetchStatus('idle');
+    }
+
+    return useStore.getState().cloudSolutions?.[questionId] ?? null;
+  }, [fetchCloudSolutions, supabase?.enabled]);
+
+  useEffect(() => {
+    if (!question?.questionId) return;
+    if (!supabase?.enabled) return;
+    if (!supabase?.url || !supabaseAnonKey) return;
+
+    const existing = cloudSolutions?.[question.questionId];
+    // `undefined` means we've never fetched for this question (empty object means fetched but no rows).
+    if (existing !== undefined) return;
+
+    refreshCloudSolutions(question.questionId);
+  }, [question?.questionId, supabase?.enabled, supabase?.url, supabase?.table, supabaseAnonKey, cloudSolutions, refreshCloudSolutions]);
 
   const handleGetHint = () => {
     if (!question) {
@@ -175,9 +230,66 @@ export default function FloatingButton() {
     }
   }
 
-  const getSyncIndicator = () => {
+  const { hasCloudSolution, hasUnsavedLocalChanges } = useMemo(() => {
     const currentCloudSolutions = question?.questionId ? cloudSolutions?.[question.questionId] : null;
-    const hasCloudSolution = currentCloudSolutions && Object.keys(currentCloudSolutions).length > 0;
+    const currentUserSolutions = question?.questionId ? userSolutions?.[question.questionId] : null;
+
+    const hasCloud = Boolean(currentCloudSolutions && Object.keys(currentCloudSolutions).length > 0);
+    const hasLocal = Boolean(currentUserSolutions && Object.keys(currentUserSolutions).length > 0);
+
+    if (!hasCloud || !hasLocal) {
+      return { hasCloudSolution: hasCloud, hasUnsavedLocalChanges: false };
+    }
+
+    const normalizeCode = (code) => (code || '').replace(/\r\n/g, '\n').trim();
+
+    const cloudCodeSets = Object.entries(currentCloudSolutions).reduce((acc, [lang, versions]) => {
+      const set = new Set();
+      (versions || []).forEach((entry) => {
+        const normalized = normalizeCode(entry?.code);
+        if (normalized) set.add(normalized);
+      });
+      if (set.size > 0) acc[lang] = set;
+      return acc;
+    }, {});
+
+    const unsaved = Object.entries(currentUserSolutions).some(([lang, value]) => {
+      const localCode = typeof value === 'string' ? value : value?.code;
+      const normalizedLocal = normalizeCode(localCode);
+      if (!normalizedLocal) return false;
+      const cloudSet = cloudCodeSets[lang];
+      if (!cloudSet) return true;
+      return !cloudSet.has(normalizedLocal);
+    });
+
+    return { hasCloudSolution: hasCloud, hasUnsavedLocalChanges: unsaved };
+  }, [question?.questionId, cloudSolutions, userSolutions]);
+
+  const getSyncIndicator = () => {
+    const cloudFetchedForQuestion = question?.questionId
+      ? cloudSolutions?.[question.questionId] !== undefined
+      : false;
+
+    if (
+      supabase?.enabled &&
+      question?.questionId &&
+      !cloudFetchedForQuestion &&
+      cloudFetchStatus === 'loading'
+    ) {
+      return {
+        icon: <Loader2 className="w-5 h-5 animate-spin text-white/60" />,
+        label: 'Checking Cloud',
+        hasCloudSolution: false
+      };
+    }
+
+    if (hasCloudSolution && hasUnsavedLocalChanges) {
+      return {
+        icon: <CloudUpload className="w-5 h-5 text-amber-400" />,
+        label: 'Unsaved Changes',
+        hasCloudSolution: true
+      };
+    }
 
     if (hasCloudSolution) {
       return {
@@ -194,8 +306,20 @@ export default function FloatingButton() {
     };
   };
 
-  const handleCloudIndicatorClick = () => {
+  const handleCloudIndicatorClick = async () => {
+    if (!question?.questionId) return;
+    if (cloudFetchStatus === 'loading') return;
+
     if (syncIndicator.hasCloudSolution) {
+      toggleCloudSolutionModal(true);
+      fetchCloudSolutions?.(question.questionId);
+      return;
+    }
+
+    const refreshed = await refreshCloudSolutions(question.questionId);
+    const hasCloudNow = Boolean(refreshed && Object.keys(refreshed).length > 0);
+
+    if (hasCloudNow) {
       toggleCloudSolutionModal(true);
       return;
     }
@@ -440,6 +564,7 @@ export default function FloatingButton() {
           setShowCloudSolution={toggleCloudSolutionModal}
           questionData={question}
           solutions={cloudSolutions?.[question.questionId]}
+          showSavePrompt={hasUnsavedLocalChanges}
         />
       )}
       </AnimatePresence>

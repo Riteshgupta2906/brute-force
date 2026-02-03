@@ -236,6 +236,14 @@ const useStore = create(
       
       // Question Lists Slice
       questionLists: initialQuestionLists,
+
+      // Study/Review Settings
+      reviewIntervalDays: 7,
+      setReviewIntervalDays: (days) => set(state => {
+        const parsed = Number(days);
+        const normalized = Number.isFinite(parsed) ? Math.max(1, Math.min(365, Math.round(parsed))) : state.reviewIntervalDays;
+        return { reviewIntervalDays: normalized };
+      }),
       
       addTopic: (title) => set(state => ({
         questionLists: [
@@ -449,6 +457,7 @@ const useStore = create(
         userSolutions: state.userSolutions,
         problemSolutions: state.problemSolutions,
         complexityCache: state.complexityCache,
+        reviewIntervalDays: state.reviewIntervalDays,
         questionLists: state.questionLists,
         supabase: (() => {
           const { anonKey, ...rest } = state.supabase || {};

@@ -1,9 +1,9 @@
-import { X, Cloud, Code2, Clock, Copy } from 'lucide-react';
+import { X, Cloud, Code2, Clock, Copy, CloudUpload } from 'lucide-react';
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from '@/lib/utils';
 import { useState, useEffect } from 'react';
 
-export default function CloudSolutionModal({ setShowCloudSolution, questionData, solutions }) {
+export default function CloudSolutionModal({ setShowCloudSolution, questionData, solutions, showSavePrompt = false }) {
     const [selectedLang, setSelectedLang] = useState(null);
     const [selectedVersion, setSelectedVersion] = useState(null);
     const [copied, setCopied] = useState(false);
@@ -53,6 +53,15 @@ export default function CloudSolutionModal({ setShowCloudSolution, questionData,
         }
     };
 
+    const handleSubmit = () => {
+        const submitButton = document.querySelector('[data-e2e-locator="console-submit-button"]');
+        if (submitButton) {
+            submitButton.click();
+            return;
+        }
+        alert('Submit button not found. Please submit directly in LeetCode.');
+    };
+
     return (
         <AnimatePresence>
             <motion.div
@@ -86,6 +95,21 @@ export default function CloudSolutionModal({ setShowCloudSolution, questionData,
                         <X className="w-5 h-5" />
                     </button>
                 </div>
+
+                {showSavePrompt && (
+                    <div className="mx-6 mt-4 mb-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                            <CloudUpload className="w-4 h-4 text-amber-300" />
+                            <span>Your local code differs from the cloud. Submit to save the latest solution.</span>
+                        </div>
+                        <button
+                            onClick={handleSubmit}
+                            className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-500/30 transition-colors"
+                        >
+                            Submit to Save
+                        </button>
+                    </div>
+                )}
 
                 <div className="flex items-center justify-between p-4 border-b border-white/5 bg-white/5">
                     <div className="flex items-center gap-2">

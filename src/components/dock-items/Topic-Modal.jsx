@@ -14,7 +14,8 @@ export default function TopicModal({ setShowTopic }) {
         addTopic,
         addSubtopic,
         addQuestion,
-        toggleQuestionRevised
+        toggleQuestionRevised,
+        reviewIntervalDays
     } = useStore();
 
     const [activeTab, setActiveTab] = useState('review');
@@ -30,6 +31,7 @@ export default function TopicModal({ setShowTopic }) {
 
     const [addingQuestionTo, setAddingQuestionTo] = useState(null); // { topicId, subtopicTitle }
     const [newQuestionUrl, setNewQuestionUrl] = useState("");
+    const normalizedReviewDays = Math.max(1, Number(reviewIntervalDays) || 7);
 
     const toggleSubtopic = (title) => {
         setExpandedSubtopics(prev => ({
@@ -102,19 +104,19 @@ export default function TopicModal({ setShowTopic }) {
     const reviewQuestions = useMemo(() => {
         const dueQuestions = [];
         const NOW = Date.now();
-        const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+        const REVIEW_WINDOW = normalizedReviewDays * 24 * 60 * 60 * 1000;
         
         questionLists.forEach(list => {
             list.subtopics?.forEach(sub => {
                 sub.questions?.forEach(q => {
-                    if (q.completed && q.completedAt && (NOW - q.completedAt > SEVEN_DAYS) && !q.isRevised) {
+                    if (q.completed && q.completedAt && (NOW - q.completedAt > REVIEW_WINDOW) && !q.isRevised) {
                         dueQuestions.push({ ...q, topicId: list.id, subtopicTitle: sub.title, topicTitle: list.title });
                     }
                 });
             });
         });
         return dueQuestions;
-    }, [questionLists]);
+    }, [questionLists, normalizedReviewDays]);
 
     // Ensure we switch to 'review' if it's not in the list (handled by default value but good to be safe)
     // useEffect(() => {
@@ -232,7 +234,9 @@ export default function TopicModal({ setShowTopic }) {
                             <div className="flex items-center justify-between mb-8 pb-4 border-b border-white/5">
                                 <div>
                                     <h1 className="text-2xl font-bold text-white mb-2 font-outfit">Spaced Repetition</h1>
-                                    <p className="text-sm text-white/50">Patterns you solved over 7 days ago. Revise to retain.</p>
+                                    <p className="text-sm text-white/50">
+                                        Patterns you solved over {normalizedReviewDays} day{normalizedReviewDays === 1 ? '' : 's'} ago. Revise to retain.
+                                    </p>
                                 </div>
                                 <div className="p-3 bg-amber-500/10 rounded-xl border border-amber-500/20">
                                     <RefreshCw className="w-5 h-5 text-amber-400" />
